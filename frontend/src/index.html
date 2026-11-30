@@ -48,26 +48,61 @@
       </div>
     </section>
 
-    <!-- ===== CATEGORY TABS & CONVERTER ===== -->
+    <!-- ===== 3D CYLINDER CAROUSEL & CONVERTER ===== -->
     <section class="converter-section" id="converter">
       <div class="container">
-        <div class="category-tabs" role="tablist" aria-label="File conversion categories">
-          <button type="button" role="tab" aria-selected="true" class="tab-btn active" data-tab="document">
-            <i class="fa-regular fa-file-lines" aria-hidden="true"></i> Document
+        <div class="cylinder-header">
+          <span class="step-kicker">Step 1</span>
+          <h2>Slide &amp; Choose File Type</h2>
+          <p class="cylinder-hint">Drag the cylinder or use ← → keys, then click the front card to pick your output extension</p>
+        </div>
+
+        <div class="cylinder-shell">
+          <button type="button" class="cylinder-nav-btn cylinder-prev" id="cylinderPrev" aria-label="Previous file category">
+            <i class="fa-solid fa-chevron-left" aria-hidden="true"></i>
           </button>
-          <button type="button" role="tab" aria-selected="false" class="tab-btn" data-tab="image">
-            <i class="fa-regular fa-image" aria-hidden="true"></i> Image
-          </button>
-          <button type="button" role="tab" aria-selected="false" class="tab-btn" data-tab="audio">
-            <i class="fa-solid fa-music" aria-hidden="true"></i> Audio
-          </button>
-          <button type="button" role="tab" aria-selected="false" class="tab-btn" data-tab="video">
-            <i class="fa-solid fa-film" aria-hidden="true"></i> Video
+
+          <div class="cylinder-stage" id="cylinderStage" tabindex="0" role="region" aria-roledescription="3D carousel" aria-label="File type cylinder carousel">
+            <div class="cylinder-track" id="cylinderTrack"></div>
+            <div class="cylinder-floor-glow" aria-hidden="true"></div>
+          </div>
+
+          <button type="button" class="cylinder-nav-btn cylinder-next" id="cylinderNext" aria-label="Next file category">
+            <i class="fa-solid fa-chevron-right" aria-hidden="true"></i>
           </button>
         </div>
 
-        <!-- ===== CONVERTER CARD ===== -->
-        <div class="converter-card">
+        <div class="cylinder-dots" id="cylinderDots" role="tablist" aria-label="File categories"></div>
+
+        <!-- ===== CONVERTER WORKSPACE ===== -->
+        <div class="converter-card is-collapsed" id="converterWorkspace">
+
+          <div class="workspace-header">
+            <div class="workspace-title-group">
+              <span class="workspace-badge" id="activeCategoryBadge">
+                <i class="fa-regular fa-file-lines" aria-hidden="true"></i> Document Converter
+              </span>
+              <p class="workspace-sub">Step 2 · Pick the extension to convert to &amp; drop your files</p>
+            </div>
+            <button type="button" class="workspace-change-btn" id="collapseWorkspaceBtn">
+              Change type <i class="fa-solid fa-chevron-up" aria-hidden="true"></i>
+            </button>
+          </div>
+
+          <!-- Format Selector (shown immediately on choosing a category) -->
+          <div class="format-selector" id="formatSelector">
+            <div class="format-row">
+              <label>Convert to:</label>
+              <div class="format-grid" id="formatGrid" role="group" aria-label="Target file format"></div>
+            </div>
+
+            <!-- Options (collapsed by default) -->
+            <div class="options-toggle" id="optionsToggle" role="button" tabindex="0" aria-expanded="false">
+              <i class="fa-solid fa-sliders" aria-hidden="true"></i> Advanced Options
+              <i class="fa-solid fa-chevron-down" id="options-chevron" aria-hidden="true"></i>
+            </div>
+            <div class="options-panel" id="optionsPanel"></div>
+          </div>
 
           <!-- Drop Zone -->
           <div class="dropzone" id="dropzone" role="button" tabindex="0" aria-label="Upload files for conversion">
@@ -83,26 +118,11 @@
           <!-- File List -->
           <div class="file-list" id="fileList"></div>
 
-          <!-- Format Selector -->
-          <div class="format-selector" id="formatSelector" style="display:none;">
-            <div class="format-row">
-              <label>Convert to:</label>
-              <div class="format-grid" id="formatGrid" role="group" aria-label="Target file format"></div>
-            </div>
-
-            <!-- Options (collapsed by default) -->
-            <div class="options-toggle" id="optionsToggle" role="button" tabindex="0" aria-expanded="false">
-              <i class="fa-solid fa-sliders" aria-hidden="true"></i> Advanced Options
-              <i class="fa-solid fa-chevron-down" id="options-chevron" aria-hidden="true"></i>
-            </div>
-            <div class="options-panel" id="optionsPanel"></div>
-
-            <!-- Convert Button -->
-            <button type="button" class="convert-btn" id="convertBtn">
-              <i class="fa-solid fa-rotate" aria-hidden="true"></i>
-              <span>Convert Now</span>
-            </button>
-          </div>
+          <!-- Convert Button -->
+          <button type="button" class="convert-btn" id="convertBtn">
+            <i class="fa-solid fa-rotate" aria-hidden="true"></i>
+            <span>Convert Now</span>
+          </button>
 
           <!-- Progress Area -->
           <div class="progress-area" id="progressArea" style="display:none;" aria-live="polite">

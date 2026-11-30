@@ -261,56 +261,337 @@ a:hover { color: var(--accent-hover); }
   color: var(--accent);
 }
 
-/* ---------- Category Tabs ---------- */
+/* ---------- 3D Cylinder Carousel ---------- */
 .converter-section {
-  padding: 20px 0 60px;
+  padding: 12px 0 72px;
 }
 
-.category-tabs {
-  display: flex;
-  gap: 8px;
-  justify-content: center;
-  margin-bottom: 24px;
-  flex-wrap: wrap;
+.cylinder-header {
+  text-align: center;
+  margin-bottom: 18px;
 }
 
-.tab-btn {
+.step-kicker {
+  display: inline-block;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--accent);
+  background: var(--accent-light);
+  border: 1px solid rgba(249, 115, 22, 0.35);
+  padding: 4px 12px;
+  border-radius: 999px;
+  margin-bottom: 10px;
+}
+
+.cylinder-header h2 {
+  font-size: 1.45rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  margin-bottom: 4px;
+}
+
+.cylinder-hint {
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+}
+
+.cylinder-shell {
+  position: relative;
   display: flex;
   align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin: 0 auto;
+  max-width: 880px;
+}
+
+.cylinder-stage {
+  position: relative;
+  flex: 1;
+  height: 278px;
+  perspective: 1200px;
+  overflow-x: clip;
+  overflow-y: visible;
+  cursor: grab;
+  user-select: none;
+  touch-action: pan-y;
+  outline: none;
+}
+
+.cylinder-stage.is-dragging {
+  cursor: grabbing;
+}
+
+.cylinder-track {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+}
+
+.cylinder-floor-glow {
+  position: absolute;
+  left: 50%;
+  bottom: 4px;
+  width: min(520px, 85%);
+  height: 34px;
+  transform: translateX(-50%);
+  background: radial-gradient(ellipse, rgba(249, 115, 22, 0.22) 0%, rgba(15, 25, 48, 0.4) 50%, transparent 75%);
+  filter: blur(8px);
+  pointer-events: none;
+}
+
+.cylinder-card {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  width: 256px;
+  height: 232px;
+  margin-left: -128px;
+  padding: 20px;
+  border-radius: var(--radius-lg);
+  background: linear-gradient(160deg, var(--bg-card-hover) 0%, var(--bg-card) 65%, var(--bg-secondary) 100%);
+  border: 1px solid var(--border-light);
+  box-shadow: var(--shadow);
+  color: var(--text-primary);
+  font-family: var(--font);
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  backface-visibility: hidden;
+  will-change: transform, opacity;
+  cursor: pointer;
+  transition: border-color var(--transition), box-shadow var(--transition);
+}
+
+.cylinder-card.is-front {
+  border-color: var(--accent);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55), 0 0 24px var(--accent-glow);
+}
+
+.cylinder-card.is-chosen {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent), 0 18px 40px rgba(0, 0, 0, 0.6), 0 0 30px var(--accent-glow);
+}
+
+.cyl-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.cyl-icon-box {
+  width: 42px;
+  height: 42px;
+  border-radius: var(--radius);
+  background: var(--accent-light);
+  border: 1px solid rgba(249, 115, 22, 0.35);
+  color: var(--accent);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.15rem;
+}
+
+.cyl-step-num {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  letter-spacing: 0.08em;
+}
+
+.cyl-title {
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  margin-bottom: 4px;
+}
+
+.cyl-tagline {
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+  line-height: 1.4;
+  margin-bottom: 12px;
+}
+
+.cyl-preview-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-bottom: auto;
+}
+
+.cyl-ext-pill {
+  font-size: 0.65rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  padding: 3px 7px;
+  border-radius: 6px;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+}
+
+.cyl-cta {
+  margin-top: 10px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--accent);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cylinder-card.is-chosen .cyl-cta {
+  color: var(--success);
+}
+
+.cylinder-nav-btn {
+  width: 42px;
+  height: 42px;
+  border-radius: 999px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-light);
+  color: var(--text-primary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: all var(--transition);
+}
+
+.cylinder-nav-btn:hover {
+  border-color: var(--accent);
+  background: var(--accent-light);
+  color: var(--accent);
+}
+
+.cylinder-dots {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
   gap: 8px;
-  padding: 10px 22px;
+  margin-top: 8px;
+  margin-bottom: 24px;
+}
+
+.cylinder-dot {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border-radius: 999px;
   background: var(--bg-card);
   border: 1px solid var(--border);
-  border-radius: 999px;
   color: var(--text-secondary);
   font-family: var(--font);
-  font-size: 0.9rem;
+  font-size: 0.8rem;
   font-weight: 500;
   cursor: pointer;
   transition: all var(--transition);
 }
 
-.tab-btn:hover {
-  border-color: var(--accent);
-  color: var(--text-primary);
-  background: var(--accent-light);
+.cylinder-dot .dot-num {
+  font-size: 0.7rem;
+  font-weight: 700;
+  opacity: 0.75;
 }
 
-.tab-btn.active {
+.cylinder-dot:hover {
+  border-color: var(--accent);
+  color: var(--text-primary);
+}
+
+.cylinder-dot.active {
   background: var(--accent);
   border-color: var(--accent);
   color: #fff;
-  box-shadow: 0 0 20px var(--accent-glow);
+  box-shadow: 0 0 14px var(--accent-glow);
 }
 
-/* ---------- Converter Card ---------- */
+/* ---------- Converter Workspace ---------- */
 .converter-card {
   background: var(--bg-card);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  padding: 32px;
+  padding: 28px 32px 32px;
   box-shadow: var(--shadow);
   transition: all var(--transition);
+}
+
+.converter-card.is-collapsed {
+  display: none;
+}
+
+.converter-card.is-open {
+  display: block;
+  animation: workspaceReveal 0.28s ease;
+}
+
+@keyframes workspaceReveal {
+  from { opacity: 0; transform: translateY(-10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.workspace-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding-bottom: 18px;
+  margin-bottom: 20px;
+  border-bottom: 1px solid var(--border);
+  flex-wrap: wrap;
+}
+
+.workspace-title-group {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.workspace-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: var(--accent-light);
+  border: 1px solid var(--accent);
+  color: var(--accent);
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.workspace-sub {
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+}
+
+.workspace-change-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+  font-family: var(--font);
+  font-size: 0.8rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all var(--transition);
+}
+
+.workspace-change-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
 }
 
 /* ---------- Drop Zone ---------- */
@@ -459,7 +740,8 @@ a:hover { color: var(--accent-hover); }
 
 /* ---------- Format Selector ---------- */
 .format-selector {
-  margin-top: 24px;
+  margin-top: 0;
+  margin-bottom: 22px;
   animation: fadeIn 0.3s ease;
 }
 
@@ -997,6 +1279,15 @@ a:hover { color: var(--accent-hover); }
   .footer-inner { flex-direction: column; gap: 32px; }
   .footer-links { flex-wrap: wrap; gap: 24px; }
 
-  .category-tabs { gap: 6px; }
-  .tab-btn { padding: 8px 14px; font-size: 0.82rem; }
+  .cylinder-shell { gap: 6px; }
+  .cylinder-nav-btn { width: 34px; height: 34px; font-size: 0.8rem; }
+  .cylinder-stage { height: 256px; }
+  .cylinder-card { width: 224px; height: 216px; margin-left: -112px; padding: 16px; }
+  .cylinder-dot { padding: 6px 11px; font-size: 0.75rem; }
+}
+
+@media (max-width: 480px) {
+  .cylinder-stage { height: 236px; }
+  .cylinder-card { width: 204px; height: 200px; margin-left: -102px; padding: 14px; }
+  .cyl-tagline { font-size: 0.72rem; margin-bottom: 8px; }
 }

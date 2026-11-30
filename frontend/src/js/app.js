@@ -2,33 +2,56 @@
    HctrConvert — Main Application Controller (ES Module)
    ============================================================ */
 
-import { FORMATS } from './config.js';
+import { CATEGORY_ORDER, FORMATS } from './config.js';
 import { state, registerBlobUrl, revokeAllBlobUrls } from './state.js';
 import { fetchHealth, convertFileWithProgress } from './api.js';
+import { createCylinderCarousel } from './carousel.js';
 import {
-  escHtml,
   getFileTypeInfo,
+  hideProgress,
+  markProgressDone,
+  markProgressError,
   renderEngineStatus,
   renderFileList,
   renderFormatGrid,
   renderOptionsPanel,
+  renderProgressList,
+  renderWorkspaceBadge,
   showToast,
+  updateProgressStep,
 } from './ui.js';
+
+let carousel = null;
 
 // ───── Initialization ─────────────────────────────────────────
 document.addEventListener('DOMContentLoaded', () => {
   initTheme();
+  initCarousel();
   bindEvents();
-  switchTab('document');
   refreshHealth();
 });
+
+function initCarousel() {
+  carousel = createCylinderCarousel({
+    stageEl: document.getElementById('cylinderStage'),
+    trackEl: document.getElementById('cylinderTrack'),
+    prevBtn: document.getElementById('cylinderPrev'),
+    nextBtn: document.getElementById('cylinderNext'),
+    dotsEl: document.getElementById('cylinderDots'),
+    categories: CATEGORY_ORDER,
+    formats: FORMATS,
+    initialCategory: state.activeTab,
+    onSlideCategory: handleSlideCategory,
+    onChooseCategory: handleChooseCategory,
+  });
+}
 
 async function refreshHealth() {
   try {
     const data = await fetchHealth();
     state.dependencies = data.dependencies || state.dependencies;
     renderEngineStatus(state.dependencies, false);
-    if (state.files.length) {
+    if (state.categoryChosen) {
       renderFormatGrid(selectFormat);
     }
   } catch {
@@ -61,15 +84,13 @@ function toggleTheme() {
 // ───── Event Wiring (Zero Inline Handlers) ────────────────────
 function bindEvents() {
   document.getElementById('themeToggleBtn')?.addEventListener('click', toggleTheme);
+  document.getElementById('collapseWorkspaceBtn')?.addEventListener('click', collapseWorkspace);
 
-  // Category tabs
-  document.querySelectorAll('.tab-btn').forEach((btn) => {
-    btn.addEventListener('click', () => switchTab(btn.dataset.tab));
-  });
-
-  // Footer shortcut links
+  // Footer shortcut links spin cylinder & choose category
   document.querySelectorAll('[data-switch-tab]').forEach((link) => {
-    link.addEventListener('click', () => switchTab(link.dataset.switchTab));
+    link.addEventListener('click', () => {
+      carousel?.rotateTo(link.dataset.switchTab, { choose: true });
+    });
   });
 
   // Dropzone drag/drop + click + keyboard activation
@@ -131,31 +152,67 @@ function bindEvents() {
   });
 }
 
-// ───── Tab & File Queue Management ────────────────────────────
-function switchTab(tab) {
+// ───── Cylinder Slide / Choose & Workspace Lifecycle ──────────
+function handleSlideCategory(tab) {
+  if (!FORMATS[tab] || tab === state.activeTab) return;
+  resetCategoryQueue(tab);
+  setWorkspaceOpen(false);
+}
+
+function handleChooseCategory(tab) {
   if (!FORMATS[tab]) return;
+  const switchedCategory = tab !== state.activeTab;
+  if (switchedCategory) {
+    resetCategoryQueue(tab);
+  }
+  state.categoryChosen = true;
+  carousel?.setChosenState(true);
+  applyCategoryInputs(tab);
+  renderWorkspaceBadge(tab);
+  renderFormatGrid(selectFormat);
+  if (switchedCategory || !document.getElementById('optionsPanel').children.length) {
+    renderOptionsPanel();
+  }
+  renderFileList({ onRemoveFile: removeFile, onClearAll: clearAllFiles });
+  setWorkspaceOpen(true);
+
+  const workspace = document.getElementById('converterWorkspace');
+  workspace?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
+function collapseWorkspace() {
+  setWorkspaceOpen(false);
+  carousel?.setChosenState(false);
+  document.getElementById('cylinderStage')?.focus();
+}
+
+function resetCategoryQueue(tab) {
   revokeAllBlobUrls();
   state.activeTab = tab;
+  state.categoryChosen = false;
   state.files = [];
   state.selectedFormat = null;
+  applyCategoryInputs(tab);
+  renderFileList({ onRemoveFile: removeFile, onClearAll: clearAllFiles });
+  hideProgress();
+}
 
-  document.querySelectorAll('.tab-btn').forEach((btn) => {
-    const isActive = btn.dataset.tab === tab;
-    btn.classList.toggle('active', isActive);
-    btn.setAttribute('aria-selected', String(isActive));
-  });
-
+function applyCategoryInputs(tab) {
   document.getElementById('fileInput').accept = FORMATS[tab].accept;
   document.getElementById('drop-hint').textContent = FORMATS[tab].hint;
+}
 
-  refreshFileQueueUI();
-  hideProgress();
+function setWorkspaceOpen(open) {
+  state.categoryChosen = open;
+  const workspace = document.getElementById('converterWorkspace');
+  if (!workspace) return;
+  workspace.classList.toggle('is-collapsed', !open);
+  workspace.classList.toggle('is-open', open);
 }
 
 function addFiles(newFiles) {
   if (!newFiles.length) return;
 
-  // Auto-switch category tab if user drops a single-type batch onto another tab
   const firstInfo = getFileTypeInfo(newFiles[0].name);
   const isGifOnVideo = state.activeTab === 'video' && newFiles[0].name.toLowerCase().endsWith('.gif');
   if (
@@ -164,7 +221,7 @@ function addFiles(newFiles) {
     firstInfo.type !== state.activeTab &&
     !isGifOnVideo
   ) {
-    switchTab(firstInfo.type);
+    carousel?.rotateTo(firstInfo.type, { choose: true });
     showToast(`Switched to ${FORMATS[firstInfo.type].label} converter`, 'info');
   }
 
@@ -174,12 +231,14 @@ function addFiles(newFiles) {
     }
   });
 
-  refreshFileQueueUI();
+  renderFileList({ onRemoveFile: removeFile, onClearAll: clearAllFiles });
+  renderFormatGrid(selectFormat);
 }
 
 function removeFile(index) {
   state.files.splice(index, 1);
-  refreshFileQueueUI();
+  renderFileList({ onRemoveFile: removeFile, onClearAll: clearAllFiles });
+  renderFormatGrid(selectFormat);
   if (state.files.length === 0) {
     hideProgress();
   }
@@ -189,23 +248,9 @@ function clearAllFiles() {
   revokeAllBlobUrls();
   state.files = [];
   state.selectedFormat = null;
-  refreshFileQueueUI();
-  hideProgress();
-}
-
-function refreshFileQueueUI() {
   renderFileList({ onRemoveFile: removeFile, onClearAll: clearAllFiles });
-  const selector = document.getElementById('formatSelector');
-  if (state.files.length > 0) {
-    const wasHidden = selector.style.display === 'none';
-    selector.style.display = 'block';
-    renderFormatGrid(selectFormat);
-    if (wasHidden) {
-      renderOptionsPanel();
-    }
-  } else {
-    selector.style.display = 'none';
-  }
+  renderFormatGrid(selectFormat);
+  hideProgress();
 }
 
 function selectFormat(fmt) {
@@ -223,19 +268,14 @@ function toggleOptions() {
   toggle.setAttribute('aria-expanded', String(isOpen));
 }
 
-function hideProgress() {
-  document.getElementById('progressArea').style.display = 'none';
-  document.getElementById('progressFiles').innerHTML = '';
-}
-
 // ───── Conversion Execution ───────────────────────────────────
 async function startConversion() {
   if (!state.files.length) {
-    showToast('Please add at least one file.', 'error');
+    showToast('Please drop or browse a file to convert.', 'error');
     return;
   }
   if (!state.selectedFormat) {
-    showToast('Please select an output format.', 'error');
+    showToast('Please select an output extension above.', 'error');
     return;
   }
 
@@ -246,27 +286,7 @@ async function startConversion() {
   btn.classList.add('loading');
   btn.querySelector('span').textContent = 'Converting…';
 
-  document.getElementById('progressArea').style.display = 'block';
-  const progressFiles = document.getElementById('progressFiles');
-  progressFiles.innerHTML = '';
-
-  state.files.forEach((file, i) => {
-    const item = document.createElement('div');
-    item.className = 'progress-item';
-    item.id = `prog_${i}`;
-    item.innerHTML = `
-      <div class="progress-header">
-        <span class="progress-name">${escHtml(file.name)}</span>
-        <span class="progress-status converting" id="status_${i}">Uploading…</span>
-      </div>
-      <div class="progress-bar-wrap">
-        <div class="progress-bar-fill" id="bar_${i}" style="width:0%"></div>
-      </div>
-      <div class="progress-actions" id="actions_${i}"></div>
-    `;
-    progressFiles.appendChild(item);
-  });
-
+  renderProgressList(state.files);
   await Promise.all(state.files.map((file, i) => runSingleConversion(file, i)));
 
   btn.disabled = false;
@@ -275,38 +295,19 @@ async function startConversion() {
 }
 
 async function runSingleConversion(file, index) {
-  const bar = document.getElementById(`bar_${index}`);
-  const statusEl = document.getElementById(`status_${index}`);
-  const actionsEl = document.getElementById(`actions_${index}`);
-
   try {
     const { blob, outName } = await convertFileWithProgress({
       file,
       targetFormat: state.selectedFormat,
       category: state.activeTab,
       options: state.options,
-      onProgress: (pct, label) => {
-        if (bar) bar.style.width = `${pct}%`;
-        if (statusEl && pct < 100) statusEl.textContent = label;
-      },
+      onProgress: (pct, label) => updateProgressStep(index, pct, label),
     });
 
     const url = registerBlobUrl(URL.createObjectURL(blob));
-    bar.style.width = '100%';
-    statusEl.textContent = 'Done ✓';
-    statusEl.className = 'progress-status done';
-
-    actionsEl.innerHTML = `
-      <a class="btn-download" href="${url}" download="${escHtml(outName)}">
-        <i class="fa-solid fa-download"></i> Download ${escHtml(outName)}
-      </a>
-    `;
+    markProgressDone(index, url, outName);
   } catch (err) {
-    bar.style.width = '100%';
-    bar.style.background = 'var(--error)';
-    statusEl.textContent = 'Failed';
-    statusEl.className = 'progress-status error';
-    actionsEl.innerHTML = `<span class="progress-error-msg"><i class="fa-solid fa-circle-exclamation"></i> ${escHtml(err.message)}</span>`;
+    markProgressError(index, err.message);
   }
 }
 

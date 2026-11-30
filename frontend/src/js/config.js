@@ -10,10 +10,14 @@ export const API_BASE = (
   ? 'http://localhost:8001'
   : '';
 
+export const CATEGORY_ORDER = ['document', 'image', 'audio', 'video'];
+
 export const FORMATS = {
   document: {
     label: 'Document',
     icon: 'fa-regular fa-file-lines',
+    tagline: 'PDFs, Word docs, sheets & ebooks',
+    previewExts: ['PDF', 'DOCX', 'ODT', 'XLSX', 'HTML'],
     accept: '.pdf,.docx,.doc,.odt,.rtf,.txt,.xlsx,.xls,.ods,.csv,.pptx,.ppt,.odp,.html,.md,.epub',
     hint: 'Supports PDF, DOCX, ODT, RTF, XLSX, CSV, PPTX, TXT, HTML, MD, EPUB',
     outputs: ['pdf', 'docx', 'odt', 'rtf', 'txt', 'xlsx', 'ods', 'csv', 'pptx', 'odp', 'html'],
@@ -24,6 +28,8 @@ export const FORMATS = {
   image: {
     label: 'Image',
     icon: 'fa-regular fa-image',
+    tagline: 'Photos, vectors, icons & animations',
+    previewExts: ['PNG', 'JPG', 'WEBP', 'AVIF', 'SVG'],
     accept: '.jpg,.jpeg,.png,.gif,.bmp,.webp,.tiff,.tif,.avif,.ico,.svg,.heic,.heif,.psd,.eps,.tga,.pcx,.jxl,.qoi,.dds,.ppm',
     hint: 'Supports JPG, PNG, WebP, GIF, BMP, TIFF, AVIF, HEIC, SVG, JXL, PSD and more',
     outputs: ['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp', 'tiff', 'avif', 'ico', 'tga', 'heic', 'jxl'],
@@ -36,6 +42,8 @@ export const FORMATS = {
   audio: {
     label: 'Audio',
     icon: 'fa-solid fa-music',
+    tagline: 'Music, podcasts & lossless tracks',
+    previewExts: ['MP3', 'WAV', 'FLAC', 'AAC', 'OPUS'],
     accept: '.mp3,.wav,.flac,.aac,.ogg,.opus,.m4a,.wma,.aiff,.aif,.ape,.wv,.mka,.au,.mp2',
     hint: 'Supports MP3, WAV, FLAC, AAC, OGG, OPUS, M4A, WMA, AIFF and more',
     outputs: ['mp3', 'wav', 'flac', 'aac', 'ogg', 'opus', 'm4a', 'wma', 'aiff'],
@@ -47,6 +55,8 @@ export const FORMATS = {
   video: {
     label: 'Video',
     icon: 'fa-solid fa-film',
+    tagline: 'Clips, streams & animated GIFs',
+    previewExts: ['MP4', 'MKV', 'WEBM', 'MOV', 'GIF'],
     accept: '.mp4,.mkv,.avi,.mov,.wmv,.flv,.webm,.m4v,.3gp,.ts,.ogv,.mpg,.mpeg,.asf,.rmvb,.gif',
     hint: 'Supports MP4, MKV, AVI, MOV, WebM, WMV, FLV, 3GP, TS, OGV and more',
     outputs: ['mp4', 'mkv', 'avi', 'mov', 'webm', 'wmv', 'flv', '3gp', 'ts', 'ogv', 'gif'],
@@ -76,11 +86,18 @@ const LIBREOFFICE_ONLY_TARGETS = new Set(['ods', 'pptx', 'odp']);
  * Returns `{ allowed: boolean, reason: string }`.
  */
 export function getTargetCompatibility(activeTab, files, targetFmt, dependencies) {
-  if (activeTab !== 'document' || !files.length) {
+  if (activeTab !== 'document') {
     return { allowed: true, reason: '' };
   }
 
   const hasLibreOffice = Boolean(dependencies?.libreoffice);
+
+  if (!files.length) {
+    if (!hasLibreOffice && LIBREOFFICE_ONLY_TARGETS.has(targetFmt)) {
+      return { allowed: false, reason: 'Requires LibreOffice installed' };
+    }
+    return { allowed: true, reason: '' };
+  }
 
   for (const file of files) {
     const ext = file.name.split('.').pop().toLowerCase();

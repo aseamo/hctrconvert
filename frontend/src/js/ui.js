@@ -28,6 +28,13 @@ export function getFileTypeInfo(filename) {
   return { type: 'other', icon: 'fa-regular fa-file', cls: 'other' };
 }
 
+export function renderWorkspaceBadge(tab) {
+  const badge = document.getElementById('activeCategoryBadge');
+  const cfg = FORMATS[tab];
+  if (!badge || !cfg) return;
+  badge.innerHTML = `<i class="${cfg.icon}" aria-hidden="true"></i> ${cfg.label} Converter`;
+}
+
 export function renderEngineStatus(deps, offline = false) {
   const container = document.getElementById('engineStatus');
   if (!container) return;
@@ -191,4 +198,74 @@ export function showToast(message, type = 'info') {
   toastTimeout = setTimeout(() => {
     toast.style.display = 'none';
   }, 3500);
+}
+
+export function hideProgress() {
+  document.getElementById('progressArea').style.display = 'none';
+  document.getElementById('progressFiles').innerHTML = '';
+}
+
+export function renderProgressList(files) {
+  document.getElementById('progressArea').style.display = 'block';
+  const progressFiles = document.getElementById('progressFiles');
+  progressFiles.innerHTML = '';
+
+  files.forEach((file, i) => {
+    const item = document.createElement('div');
+    item.className = 'progress-item';
+    item.id = `prog_${i}`;
+    item.innerHTML = `
+      <div class="progress-header">
+        <span class="progress-name">${escHtml(file.name)}</span>
+        <span class="progress-status converting" id="status_${i}">Uploading…</span>
+      </div>
+      <div class="progress-bar-wrap">
+        <div class="progress-bar-fill" id="bar_${i}" style="width:0%"></div>
+      </div>
+      <div class="progress-actions" id="actions_${i}"></div>
+    `;
+    progressFiles.appendChild(item);
+  });
+}
+
+export function updateProgressStep(index, pct, label) {
+  const bar = document.getElementById(`bar_${index}`);
+  const statusEl = document.getElementById(`status_${index}`);
+  if (bar) bar.style.width = `${pct}%`;
+  if (statusEl && pct < 100) statusEl.textContent = label;
+}
+
+export function markProgressDone(index, url, outName) {
+  const bar = document.getElementById(`bar_${index}`);
+  const statusEl = document.getElementById(`status_${index}`);
+  const actionsEl = document.getElementById(`actions_${index}`);
+  if (bar) bar.style.width = '100%';
+  if (statusEl) {
+    statusEl.textContent = 'Done ✓';
+    statusEl.className = 'progress-status done';
+  }
+  if (actionsEl) {
+    actionsEl.innerHTML = `
+      <a class="btn-download" href="${url}" download="${escHtml(outName)}">
+        <i class="fa-solid fa-download"></i> Download ${escHtml(outName)}
+      </a>
+    `;
+  }
+}
+
+export function markProgressError(index, message) {
+  const bar = document.getElementById(`bar_${index}`);
+  const statusEl = document.getElementById(`status_${index}`);
+  const actionsEl = document.getElementById(`actions_${index}`);
+  if (bar) {
+    bar.style.width = '100%';
+    bar.style.background = 'var(--error)';
+  }
+  if (statusEl) {
+    statusEl.textContent = 'Failed';
+    statusEl.className = 'progress-status error';
+  }
+  if (actionsEl) {
+    actionsEl.innerHTML = `<span class="progress-error-msg"><i class="fa-solid fa-circle-exclamation"></i> ${escHtml(message)}</span>`;
+  }
 }

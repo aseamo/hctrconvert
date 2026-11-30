@@ -4,6 +4,7 @@
 
 export const state = {
   activeTab: 'document',
+  categoryChosen: false,
   files: [],
   selectedFormat: null,
   options: {},
