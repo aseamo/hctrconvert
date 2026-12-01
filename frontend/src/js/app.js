@@ -6,12 +6,12 @@ import { CATEGORY_ORDER, FORMATS } from './config.js';
 import { state, registerBlobUrl, revokeAllBlobUrls } from './state.js';
 import { fetchHealth, convertFileWithProgress } from './api.js';
 import { createCylinderCarousel } from './carousel.js';
+import { initLavaLamp } from './lava.js';
 import {
   getFileTypeInfo,
   hideProgress,
   markProgressDone,
   markProgressError,
-  renderEngineStatus,
   renderFileList,
   renderFormatGrid,
   renderOptionsPanel,
@@ -22,14 +22,49 @@ import {
 } from './ui.js';
 
 let carousel = null;
+let lava = null;
+
+const THEME_STORAGE_KEY = 'hctr_theme';
 
 // ───── Initialization ─────────────────────────────────────────
 document.addEventListener('DOMContentLoaded', () => {
   initTheme();
+  lava = initLavaLamp(document.getElementById('lavaCanvas'));
   initCarousel();
   bindEvents();
   refreshHealth();
 });
+
+function initTheme() {
+  let saved = null;
+  try {
+    localStorage.removeItem('theme');
+    saved = localStorage.getItem(THEME_STORAGE_KEY);
+  } catch {
+    // Ignore storage access errors in restricted contexts
+  }
+  applyTheme(saved === 'night' ? 'night' : 'day');
+}
+
+function applyTheme(mode) {
+  const theme = mode === 'night' ? 'night' : 'day';
+  document.body.dataset.theme = theme;
+  const toggleBtn = document.getElementById('themeToggleBtn');
+  if (toggleBtn) {
+    toggleBtn.setAttribute('aria-pressed', String(theme === 'night'));
+  }
+  try {
+    localStorage.setItem(THEME_STORAGE_KEY, theme);
+  } catch {
+    // Ignore storage access errors in restricted contexts
+  }
+  lava?.refresh();
+}
+
+function toggleTheme() {
+  const current = document.body.dataset.theme === 'night' ? 'night' : 'day';
+  applyTheme(current === 'night' ? 'day' : 'night');
+}
 
 function initCarousel() {
   carousel = createCylinderCarousel({
@@ -37,7 +72,6 @@ function initCarousel() {
     trackEl: document.getElementById('cylinderTrack'),
     prevBtn: document.getElementById('cylinderPrev'),
     nextBtn: document.getElementById('cylinderNext'),
-    dotsEl: document.getElementById('cylinderDots'),
     categories: CATEGORY_ORDER,
     formats: FORMATS,
     initialCategory: state.activeTab,
@@ -50,35 +84,12 @@ async function refreshHealth() {
   try {
     const data = await fetchHealth();
     state.dependencies = data.dependencies || state.dependencies;
-    renderEngineStatus(state.dependencies, false);
     if (state.categoryChosen) {
       renderFormatGrid(selectFormat);
     }
   } catch {
-    renderEngineStatus(null, true);
+    // Silently keep default dependency assumptions when backend health probe fails
   }
-}
-
-// ───── Theme Management ───────────────────────────────────────
-function initTheme() {
-  const saved = localStorage.getItem('theme');
-  if (saved === 'light' || saved === 'dark') {
-    applyTheme(saved);
-  }
-}
-
-function applyTheme(theme) {
-  document.body.setAttribute('data-theme', theme);
-  const icon = document.getElementById('theme-icon');
-  if (icon) {
-    icon.className = theme === 'light' ? 'fa-solid fa-sun' : 'fa-solid fa-moon';
-  }
-  localStorage.setItem('theme', theme);
-}
-
-function toggleTheme() {
-  const current = document.body.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
-  applyTheme(current === 'light' ? 'dark' : 'light');
 }
 
 // ───── Event Wiring (Zero Inline Handlers) ────────────────────
@@ -86,14 +97,6 @@ function bindEvents() {
   document.getElementById('themeToggleBtn')?.addEventListener('click', toggleTheme);
   document.getElementById('collapseWorkspaceBtn')?.addEventListener('click', collapseWorkspace);
 
-  // Footer shortcut links spin cylinder & choose category
-  document.querySelectorAll('[data-switch-tab]').forEach((link) => {
-    link.addEventListener('click', () => {
-      carousel?.rotateTo(link.dataset.switchTab, { choose: true });
-    });
-  });
-
-  // Dropzone drag/drop + click + keyboard activation
   const dropzone = document.getElementById('dropzone');
   const fileInput = document.getElementById('fileInput');
 
@@ -122,7 +125,6 @@ function bindEvents() {
     e.target.value = '';
   });
 
-  // Advanced options toggle
   const optionsToggle = document.getElementById('optionsToggle');
   optionsToggle.addEventListener('click', toggleOptions);
   optionsToggle.addEventListener('keydown', (e) => {
@@ -132,24 +134,7 @@ function bindEvents() {
     }
   });
 
-  // Convert button
   document.getElementById('convertBtn').addEventListener('click', startConversion);
-
-  // Supported formats section tabs
-  document.querySelectorAll('.fmt-tab').forEach((btn) => {
-    btn.addEventListener('click', () => showFormats(btn.dataset.panel, btn));
-  });
-
-  // FAQ accordions
-  document.querySelectorAll('.faq-item').forEach((item) => {
-    item.addEventListener('click', () => toggleFaq(item));
-    item.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' || e.key === ' ') {
-        e.preventDefault();
-        toggleFaq(item);
-      }
-    });
-  });
 }
 
 // ───── Cylinder Slide / Choose & Workspace Lifecycle ──────────
@@ -161,6 +146,7 @@ function handleSlideCategory(tab) {
 
 function handleChooseCategory(tab) {
   if (!FORMATS[tab]) return;
+  const wasOpenSameTab = state.categoryChosen && tab === state.activeTab;
   const switchedCategory = tab !== state.activeTab;
   if (switchedCategory) {
     resetCategoryQueue(tab);
@@ -176,8 +162,11 @@ function handleChooseCategory(tab) {
   renderFileList({ onRemoveFile: removeFile, onClearAll: clearAllFiles });
   setWorkspaceOpen(true);
 
-  const workspace = document.getElementById('converterWorkspace');
-  workspace?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  if (wasOpenSameTab) {
+    document.querySelector('#formatGrid .format-chip:not(:disabled)')?.focus();
+  } else {
+    document.getElementById('converterWorkspace')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
 }
 
 function collapseWorkspace() {
@@ -222,7 +211,7 @@ function addFiles(newFiles) {
     !isGifOnVideo
   ) {
     carousel?.rotateTo(firstInfo.type, { choose: true });
-    showToast(`Switched to ${FORMATS[firstInfo.type].label} converter`, 'info');
+    showToast(`Switched to ${FORMATS[firstInfo.type].label}`, 'info');
   }
 
   newFiles.forEach((file) => {
@@ -291,7 +280,7 @@ async function startConversion() {
 
   btn.disabled = false;
   btn.classList.remove('loading');
-  btn.querySelector('span').textContent = 'Convert Now';
+  btn.querySelector('span').textContent = 'Convert';
 }
 
 async function runSingleConversion(file, index) {
@@ -309,21 +298,4 @@ async function runSingleConversion(file, index) {
   } catch (err) {
     markProgressError(index, err.message);
   }
-}
-
-// ───── Secondary Sections (Formats & FAQ) ─────────────────────
-function showFormats(panelId, btn) {
-  document.querySelectorAll('.fmt-panel').forEach((p) => p.classList.remove('active'));
-  document.querySelectorAll('.fmt-tab').forEach((b) => {
-    b.classList.remove('active');
-    b.setAttribute('aria-selected', 'false');
-  });
-  document.getElementById(panelId)?.classList.add('active');
-  btn.classList.add('active');
-  btn.setAttribute('aria-selected', 'true');
-}
-
-function toggleFaq(item) {
-  const isOpen = item.classList.toggle('open');
-  item.setAttribute('aria-expanded', String(isOpen));
 }

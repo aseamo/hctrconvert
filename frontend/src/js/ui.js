@@ -32,32 +32,7 @@ export function renderWorkspaceBadge(tab) {
   const badge = document.getElementById('activeCategoryBadge');
   const cfg = FORMATS[tab];
   if (!badge || !cfg) return;
-  badge.innerHTML = `<i class="${cfg.icon}" aria-hidden="true"></i> ${cfg.label} Converter`;
-}
-
-export function renderEngineStatus(deps, offline = false) {
-  const container = document.getElementById('engineStatus');
-  if (!container) return;
-
-  if (offline) {
-    container.innerHTML = `<span class="engine-pill partial"><i class="fa-solid fa-plug-circle-exclamation"></i> Backend offline — run <code>python run.py</code></span>`;
-    return;
-  }
-
-  const docLabel = deps.libreoffice
-    ? 'Docs: Full Suite (LibreOffice) ✓'
-    : (deps.builtin_documents
-        ? 'Docs: PDF · DOCX · ODT · RTF · XLSX · CSV · HTML · EPUB ✓'
-        : 'Docs: Missing engine');
-  const docClass = (deps.libreoffice || deps.builtin_documents) ? 'ready' : 'partial';
-  const mediaLabel = deps.ffmpeg ? 'Audio & Video: FFmpeg ✓' : 'Audio & Video: FFmpeg missing';
-  const mediaClass = deps.ffmpeg ? 'ready' : 'partial';
-
-  container.innerHTML = `
-    <span class="engine-pill ${docClass}"><i class="fa-solid ${docClass === 'ready' ? 'fa-check' : 'fa-triangle-exclamation'}"></i> ${docLabel}</span>
-    <span class="engine-pill ready"><i class="fa-solid fa-check"></i> Images: Pillow + SVG/JXL ✓</span>
-    <span class="engine-pill ${mediaClass}"><i class="fa-solid ${mediaClass === 'ready' ? 'fa-check' : 'fa-triangle-exclamation'}"></i> ${mediaLabel}</span>
-  `;
+  badge.innerHTML = `<i class="${cfg.icon}" aria-hidden="true"></i> ${cfg.label}`;
 }
 
 export function renderFileList({ onRemoveFile, onClearAll }) {

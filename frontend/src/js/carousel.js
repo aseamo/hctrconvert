@@ -7,7 +7,6 @@ export function createCylinderCarousel({
   trackEl,
   prevBtn,
   nextBtn,
-  dotsEl,
   categories,
   formats,
   initialCategory = 'document',
@@ -36,13 +35,11 @@ export function createCylinderCarousel({
   let suppressClickUntil = 0;
 
   const cards = [];
-  const dots = [];
 
   const modIndex = (n) => ((Math.round(n) % total) + total) % total;
 
   function buildDOM() {
     trackEl.innerHTML = '';
-    dotsEl.innerHTML = '';
 
     categories.forEach((key, idx) => {
       const cfg = formats[key];
@@ -51,41 +48,22 @@ export function createCylinderCarousel({
       card.className = 'cylinder-card';
       card.dataset.category = key;
       card.dataset.index = String(idx);
-      card.setAttribute('aria-label', `${cfg.label} converter: ${cfg.tagline}`);
-
-      const pills = cfg.previewExts
-        .map((ext) => `<span class="cyl-ext-pill">${ext}</span>`)
-        .join('');
+      card.setAttribute('aria-label', `Choose ${cfg.label}`);
 
       card.innerHTML = `
-        <div class="cyl-card-top">
-          <div class="cyl-icon-box"><i class="${cfg.icon}" aria-hidden="true"></i></div>
-          <span class="cyl-step-num">0${idx + 1}</span>
-        </div>
-        <h3 class="cyl-title">${cfg.label}</h3>
-        <p class="cyl-tagline">${cfg.tagline}</p>
-        <div class="cyl-preview-pills">${pills}</div>
-        <div class="cyl-cta" data-cta>Choose ${cfg.label} →</div>
+        <span class="cyl-icon-box"><i class="${cfg.icon}" aria-hidden="true"></i></span>
+        <span class="cyl-title">${cfg.label}</span>
+        <span class="cyl-cta" data-cta>Choose ${cfg.label}</span>
       `;
       trackEl.appendChild(card);
       cards.push(card);
-
-      const dot = document.createElement('button');
-      dot.type = 'button';
-      dot.role = 'tab';
-      dot.className = 'cylinder-dot';
-      dot.dataset.category = key;
-      dot.innerHTML = `<span class="dot-num">0${idx + 1}</span> ${cfg.label}`;
-      dot.addEventListener('click', () => rotateTo(key, { choose: true }));
-      dotsEl.appendChild(dot);
-      dots.push(dot);
     });
   }
 
   function renderFrame() {
-    const stageW = stageEl.clientWidth || 680;
-    const radiusX = Math.min(255, Math.max(98, stageW * 0.27));
-    const radiusZ = Math.round(radiusX * 0.56);
+    const stageW = stageEl.clientWidth || 640;
+    const radiusX = Math.min(220, Math.max(92, stageW * 0.25));
+    const radiusZ = Math.round(radiusX * 0.55);
     const frontIdx = modIndex(targetRotation);
 
     cards.forEach((card, i) => {
@@ -95,7 +73,7 @@ export function createCylinderCarousel({
       const rotY = -Math.sin(theta) * 40;
       const depth = (Math.cos(theta) + 1) / 2;
       const scale = 0.74 + 0.26 * depth;
-      const opacity = 0.16 + 0.84 * Math.pow(depth, 1.15);
+      const opacity = 0.18 + 0.82 * Math.pow(depth, 1.15);
 
       card.style.transform = `translate3d(${x.toFixed(1)}px, 0, ${z.toFixed(1)}px) rotateY(${rotY.toFixed(1)}deg) scale(${scale.toFixed(3)})`;
       card.style.opacity = opacity.toFixed(3);
@@ -111,14 +89,8 @@ export function createCylinderCarousel({
       const cta = card.querySelector('[data-cta]');
       if (cta) {
         const label = formats[categories[i]].label;
-        cta.textContent = chosenActive ? `${label} Selected ✓` : `Choose ${label} →`;
+        cta.textContent = chosenActive ? 'Selected ✓' : `Choose ${label}`;
       }
-    });
-
-    dots.forEach((dot, i) => {
-      const active = i === frontIdx;
-      dot.classList.toggle('active', active);
-      dot.setAttribute('aria-selected', String(active));
     });
   }
 
@@ -182,6 +154,7 @@ export function createCylinderCarousel({
     prevBtn.addEventListener('click', () => stepBy(-1));
     nextBtn.addEventListener('click', () => stepBy(1));
 
+    // Only capture pointer after drag threshold is crossed so normal clicks reach .cylinder-card
     stageEl.addEventListener('pointerdown', (e) => {
       if (e.button !== 0 && e.pointerType === 'mouse') return;
       dragState = {
@@ -193,15 +166,15 @@ export function createCylinderCarousel({
         velocity: 0,
         moved: false,
       };
-      stageEl.classList.add('is-dragging');
-      stageEl.setPointerCapture(e.pointerId);
     });
 
     stageEl.addEventListener('pointermove', (e) => {
       if (!dragState.active || e.pointerId !== dragState.pointerId) return;
       const dxTotal = e.clientX - dragState.startX;
-      if (Math.abs(dxTotal) >= 8) {
+      if (!dragState.moved && Math.abs(dxTotal) >= 8) {
         dragState.moved = true;
+        stageEl.classList.add('is-dragging');
+        stageEl.setPointerCapture(e.pointerId);
       }
       if (!dragState.moved) return;
 
@@ -246,7 +219,7 @@ export function createCylinderCarousel({
     stageEl.addEventListener('pointerup', finishDrag);
     stageEl.addEventListener('pointercancel', finishDrag);
 
-    trackEl.addEventListener('click', (e) => {
+    stageEl.addEventListener('click', (e) => {
       if (performance.now() < suppressClickUntil) return;
       const cardEl = e.target.closest('.cylinder-card');
       if (!cardEl) return;

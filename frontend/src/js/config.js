@@ -16,10 +16,8 @@ export const FORMATS = {
   document: {
     label: 'Document',
     icon: 'fa-regular fa-file-lines',
-    tagline: 'PDFs, Word docs, sheets & ebooks',
-    previewExts: ['PDF', 'DOCX', 'ODT', 'XLSX', 'HTML'],
     accept: '.pdf,.docx,.doc,.odt,.rtf,.txt,.xlsx,.xls,.ods,.csv,.pptx,.ppt,.odp,.html,.md,.epub',
-    hint: 'Supports PDF, DOCX, ODT, RTF, XLSX, CSV, PPTX, TXT, HTML, MD, EPUB',
+    hint: 'PDF, DOCX, ODT, RTF, XLSX, CSV, PPTX, TXT, HTML, MD, EPUB',
     outputs: ['pdf', 'docx', 'odt', 'rtf', 'txt', 'xlsx', 'ods', 'csv', 'pptx', 'odp', 'html'],
     options: [
       { id: 'page_size', label: 'Page Size (PDF)', type: 'select', default: 'A4', choices: ['A4', 'A3', 'Letter', 'Legal'] },
@@ -28,10 +26,8 @@ export const FORMATS = {
   image: {
     label: 'Image',
     icon: 'fa-regular fa-image',
-    tagline: 'Photos, vectors, icons & animations',
-    previewExts: ['PNG', 'JPG', 'WEBP', 'AVIF', 'SVG'],
     accept: '.jpg,.jpeg,.png,.gif,.bmp,.webp,.tiff,.tif,.avif,.ico,.svg,.heic,.heif,.psd,.eps,.tga,.pcx,.jxl,.qoi,.dds,.ppm',
-    hint: 'Supports JPG, PNG, WebP, GIF, BMP, TIFF, AVIF, HEIC, SVG, JXL, PSD and more',
+    hint: 'JPG, PNG, WebP, GIF, BMP, TIFF, AVIF, HEIC, SVG, JXL, PSD',
     outputs: ['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp', 'tiff', 'avif', 'ico', 'tga', 'heic', 'jxl'],
     options: [
       { id: 'quality', label: 'Quality (1–100)', type: 'number', default: 90, min: 1, max: 100 },
@@ -42,10 +38,8 @@ export const FORMATS = {
   audio: {
     label: 'Audio',
     icon: 'fa-solid fa-music',
-    tagline: 'Music, podcasts & lossless tracks',
-    previewExts: ['MP3', 'WAV', 'FLAC', 'AAC', 'OPUS'],
     accept: '.mp3,.wav,.flac,.aac,.ogg,.opus,.m4a,.wma,.aiff,.aif,.ape,.wv,.mka,.au,.mp2',
-    hint: 'Supports MP3, WAV, FLAC, AAC, OGG, OPUS, M4A, WMA, AIFF and more',
+    hint: 'MP3, WAV, FLAC, AAC, OGG, OPUS, M4A, WMA, AIFF',
     outputs: ['mp3', 'wav', 'flac', 'aac', 'ogg', 'opus', 'm4a', 'wma', 'aiff'],
     options: [
       { id: 'bitrate', label: 'Bitrate (kbps)', type: 'select', default: '192', choices: ['64', '128', '192', '256', '320'] },
@@ -55,10 +49,8 @@ export const FORMATS = {
   video: {
     label: 'Video',
     icon: 'fa-solid fa-film',
-    tagline: 'Clips, streams & animated GIFs',
-    previewExts: ['MP4', 'MKV', 'WEBM', 'MOV', 'GIF'],
     accept: '.mp4,.mkv,.avi,.mov,.wmv,.flv,.webm,.m4v,.3gp,.ts,.ogv,.mpg,.mpeg,.asf,.rmvb,.gif',
-    hint: 'Supports MP4, MKV, AVI, MOV, WebM, WMV, FLV, 3GP, TS, OGV and more',
+    hint: 'MP4, MKV, AVI, MOV, WebM, WMV, FLV, 3GP, TS, OGV, GIF',
     outputs: ['mp4', 'mkv', 'avi', 'mov', 'webm', 'wmv', 'flv', '3gp', 'ts', 'ogv', 'gif'],
     options: [
       { id: 'resolution', label: 'Resolution', type: 'select', default: 'original', choices: ['original', '3840x2160', '1920x1080', '1280x720', '854x480', '640x360'] },

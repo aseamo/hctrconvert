@@ -35,7 +35,7 @@ class TestFrontendAndMiddleware:
         assert response.headers.get("X-Process-Time-Ms")
 
     def test_frontend_es_modules_served(self):
-        for mod in ("config.js", "state.js", "api.js", "carousel.js", "ui.js", "app.js"):
+        for mod in ("config.js", "state.js", "api.js", "carousel.js", "lava.js", "ui.js", "app.js"):
             resp = client.get(f"/js/{mod}")
             assert resp.status_code == 200, f"Missing JS module: {mod}"
 
