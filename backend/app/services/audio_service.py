@@ -54,6 +54,8 @@ async def convert_audio(
 
     cmd = [
         ffmpeg, "-y",
+        "-nostdin",
+        "-protocol_whitelist", "file,pipe",
         "-i", str(src),
         "-map", "0:a",
         "-map_metadata", "0",

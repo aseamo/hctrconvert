@@ -22,6 +22,9 @@ logger = get_logger(__name__)
 # Formats that do not support alpha transparency in Pillow
 OPAQUE_FORMATS = {"JPEG", "BMP", "EPS", "PDF"}
 ANIMATED_TARGET_FORMATS = {"GIF", "WEBP", "PNG", "TIFF"}
+MAX_IMAGE_PIXELS = 50_000_000
+MAX_SVG_DIMENSION = 8192
+MAX_ANIMATED_FRAMES = 500
 
 # Extension → Pillow format name overrides
 FORMAT_MAP = {
@@ -51,6 +54,7 @@ async def convert_image(
             "Pillow not installed. Run: pip install Pillow pillow-heif pillow-jxl-plugin"
         )
 
+    Image.MAX_IMAGE_PIXELS = MAX_IMAGE_PIXELS
     _register_plugins()
 
     def _do_convert():
@@ -76,10 +80,11 @@ async def convert_image(
     loop = asyncio.get_running_loop()
     try:
         await loop.run_in_executor(None, _do_convert)
-    except DependencyMissingError:
+    except (DependencyMissingError, ConversionError):
         raise
-    except Exception as e:
-        raise ConversionError(f"Image conversion failed: {e}") from e
+    except Exception:
+        logger.exception("Image conversion failed")
+        raise ConversionError("Image conversion failed. The file may be corrupted or exceed pixel limits.")
 
     return dst
 
@@ -92,6 +97,10 @@ def _open_svg_as_image(src: Path, width: int, height: int):
     except ImportError:
         raise DependencyMissingError("PyMuPDF is required to convert SVG files. Run: pip install PyMuPDF")
 
+    svg_head = src.read_bytes()[:8192].decode("utf-8", errors="ignore").lower()
+    if "<!entity" in svg_head:
+        raise ConversionError("SVG XML entity declarations are not permitted.")
+
     doc = pymupdf.open(str(src))
     try:
         page = doc[0]
@@ -100,6 +109,12 @@ def _open_svg_as_image(src: Path, width: int, height: int):
         scale_y = (height / rect.height) if height > 0 and rect.height > 0 else scale_x
         if width == 0 and height > 0 and rect.height > 0:
             scale_x = scale_y
+        est_w = rect.width * scale_x
+        est_h = rect.height * scale_y
+        if est_w > MAX_SVG_DIMENSION or est_h > MAX_SVG_DIMENSION or (est_w * est_h) > MAX_IMAGE_PIXELS:
+            raise ConversionError(
+                f"SVG rasterized dimensions exceed maximum allowed limits ({MAX_SVG_DIMENSION}px)."
+            )
         matrix = pymupdf.Matrix(scale_x, scale_y)
         pix = page.get_pixmap(matrix=matrix, alpha=True)
         return Image.frombytes("RGBA", (pix.width, pix.height), pix.samples)
@@ -154,7 +169,11 @@ def _save_animated_image(img, dst: Path, pil_format: str, quality: int, width: i
     durations = []
     loop_count = img.info.get("loop", 0)
 
-    for frame in ImageSequence.Iterator(img):
+    for idx, frame in enumerate(ImageSequence.Iterator(img)):
+        if idx >= MAX_ANIMATED_FRAMES:
+            raise ConversionError(
+                f"Animated image exceeds maximum frame limit ({MAX_ANIMATED_FRAMES} frames)."
+            )
         durations.append(frame.info.get("duration", img.info.get("duration", 100)))
         fr = frame.convert("RGBA")
         if width > 0 or height > 0:

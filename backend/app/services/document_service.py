@@ -35,6 +35,8 @@ PANDOC_RICH_OUTPUTS = {"docx", "odt", "rtf", "html", "txt"}
 SPREADSHEET_INPUTS = {".xlsx", ".csv"}
 LIBREOFFICE_ONLY_EXTS = {".doc", ".xls", ".ods", ".ppt", ".pptx", ".odp"}
 LIBREOFFICE_ONLY_TARGETS = {"ods", "pptx", "odp"}
+MAX_SPREADSHEET_ROWS = 50_000
+MAX_SPREADSHEET_COLS = 500
 
 
 async def convert_document(
@@ -162,8 +164,9 @@ async def _convert_from_pdf(
                 handoff.unlink(missing_ok=True)
     except (DependencyMissingError, ConversionError):
         raise
-    except Exception as e:
-        raise ConversionError(f"PDF conversion failed: {e}") from e
+    except Exception:
+        logger.exception(f"PDF conversion failed for job {job_id}")
+        raise ConversionError("PDF conversion failed. Please verify the file is valid.")
 
     logger.info(f"Document saved: {dst.name} ({dst.stat().st_size} bytes)")
     return dst
@@ -241,8 +244,9 @@ async def _convert_via_python_engine(
         await loop.run_in_executor(None, _run)
     except (DependencyMissingError, ConversionError):
         raise
-    except Exception as e:
-        raise ConversionError(f"Document conversion failed: {e}") from e
+    except Exception:
+        logger.exception(f"Document conversion failed for job {job_id}")
+        raise ConversionError("Document conversion failed. Please verify the file is valid.")
 
     logger.info(f"Document saved: {dst.name} ({dst.stat().st_size} bytes)")
     return dst
@@ -257,14 +261,22 @@ async def _convert_spreadsheet(src: Path, dst: Path, fmt: str, page_size: str) -
         if src_ext == ".csv":
             raw = src.read_text(encoding="utf-8", errors="replace")
             rows = list(csv.reader(io.StringIO(raw)))
+            if len(rows) > MAX_SPREADSHEET_ROWS or any(len(r) > MAX_SPREADSHEET_COLS for r in rows):
+                raise ConversionError("Spreadsheet exceeds maximum row or column limit.")
             sheets.append((src.stem, rows))
         elif src_ext == ".xlsx":
             from openpyxl import load_workbook
             wb = load_workbook(filename=str(src), data_only=True, read_only=True)
             try:
+                total_rows = 0
                 for ws in wb.worksheets:
                     rows = []
                     for row in ws.iter_rows(values_only=True):
+                        if len(row) > MAX_SPREADSHEET_COLS:
+                            raise ConversionError("Spreadsheet exceeds maximum column limit.")
+                        total_rows += 1
+                        if total_rows > MAX_SPREADSHEET_ROWS:
+                            raise ConversionError("Spreadsheet exceeds maximum row limit.")
                         str_row = ["" if v is None else str(v) for v in row]
                         if any(str_row):
                             rows.append(str_row)
@@ -313,7 +325,13 @@ async def _convert_spreadsheet(src: Path, dst: Path, fmt: str, page_size: str) -
             return
         if fmt in ("docx", "odt", "rtf"):
             import pypandoc
-            pypandoc.convert_text(table_html, fmt, format="html", outputfile=str(dst), extra_args=["--standalone"])
+            pypandoc.convert_text(
+                table_html,
+                fmt,
+                format="html",
+                outputfile=str(dst),
+                extra_args=["--sandbox", "--standalone"],
+            )
             return
 
     loop = asyncio.get_running_loop()
@@ -321,8 +339,9 @@ async def _convert_spreadsheet(src: Path, dst: Path, fmt: str, page_size: str) -
         await loop.run_in_executor(None, _run)
     except (DependencyMissingError, ConversionError):
         raise
-    except Exception as e:
-        raise ConversionError(f"Spreadsheet conversion failed: {e}") from e
+    except Exception:
+        logger.exception("Spreadsheet conversion failed")
+        raise ConversionError("Spreadsheet conversion failed. Please verify the file is valid.")
 
     logger.info(f"Document saved: {dst.name} ({dst.stat().st_size} bytes)")
     return dst
@@ -350,6 +369,10 @@ async def _convert_with_libreoffice(
         lo_exe,
         f"-env:UserInstallation={profile_uri}",
         "--headless",
+        "--norestore",
+        "--nolockcheck",
+        "--nodefault",
+        "--nofirststartwizard",
     ]
     if src.suffix.lower() == ".pdf" and target_format in ("odt", "docx", "rtf", "html", "txt"):
         cmd.append("--infilter=writer_pdf_import")

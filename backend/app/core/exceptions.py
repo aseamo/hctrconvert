@@ -46,3 +46,8 @@ class ConversionError(HctrConvertError):
 class DependencyMissingError(HctrConvertError):
     status_code = 501
     detail = "A required system dependency is not installed."
+
+
+class RateLimitExceededError(HctrConvertError):
+    status_code = 429
+    detail = "Too many requests. Please try again later."

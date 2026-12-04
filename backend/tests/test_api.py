@@ -16,9 +16,18 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 from app.main import app
+from app.core.middleware import reset_rate_limiter
 
 
 client = TestClient(app)
+
+
+@pytest.fixture(autouse=True)
+def clear_rate_limits():
+    """Ensure sliding-window rate limiter resets cleanly between tests."""
+    reset_rate_limiter()
+    yield
+    reset_rate_limiter()
 
 
 # ── Static Frontend & Middleware Headers ─────────────────────────
@@ -689,3 +698,238 @@ class TestUtilities:
                 "SlowTool",
                 timeout_seconds=1,
             )
+
+
+# ── Security & Hardening Abuse Cases ──────────────────────────────
+class TestSecurityHardening:
+    def test_hardened_security_headers_present(self):
+        resp = client.get("/health")
+        assert resp.status_code == 200
+        assert resp.headers.get("Content-Security-Policy")
+        assert "object-src 'none'" in resp.headers["Content-Security-Policy"]
+        assert resp.headers.get("Permissions-Policy") == "camera=(), microphone=(), geolocation=(), payment=()"
+        assert resp.headers.get("Cross-Origin-Opener-Policy") == "same-origin"
+        assert resp.headers.get("Cross-Origin-Resource-Policy") == "same-origin"
+        assert resp.headers.get("X-Content-Type-Options") == "nosniff"
+        assert resp.headers.get("X-Frame-Options") == "DENY"
+        assert resp.headers.get("Referrer-Policy") == "strict-origin-when-cross-origin"
+
+    def test_malicious_request_id_is_replaced(self):
+        bad_id = "bad id with spaces and / slashes " + "x" * 60
+        resp = client.get("/health", headers={"X-Request-ID": bad_id})
+        assert resp.status_code == 200
+        returned_id = resp.headers.get("X-Request-ID", "")
+        assert returned_id != bad_id
+        assert len(returned_id) == 12
+
+    def test_docs_disabled_in_non_debug_mode(self):
+        assert client.get("/docs").status_code == 404
+        assert client.get("/redoc").status_code == 404
+
+    def test_cors_rejects_untrusted_origin(self):
+        resp = client.options(
+            "/health",
+            headers={
+                "Origin": "https://evil.example",
+                "Access-Control-Request-Method": "GET",
+            },
+        )
+        assert resp.headers.get("Access-Control-Allow-Origin") is None
+
+    def test_rate_limit_enforced_on_convert(self):
+        from app.core.config import get_settings
+
+        settings = get_settings()
+        orig_limit = settings.RATE_LIMIT_REQUESTS
+        settings.RATE_LIMIT_REQUESTS = 2
+        try:
+            for _ in range(2):
+                r = client.post(
+                    "/convert",
+                    files={"file": ("empty.png", io.BytesIO(b""), "image/png")},
+                    data={"target_format": "jpg"},
+                )
+                assert r.status_code == 415
+
+            limited = client.post(
+                "/convert",
+                files={"file": ("empty.png", io.BytesIO(b""), "image/png")},
+                data={"target_format": "jpg"},
+            )
+            assert limited.status_code == 429
+            assert limited.headers.get("Retry-After")
+            assert limited.json()["error_code"] == "RateLimitExceededError"
+        finally:
+            settings.RATE_LIMIT_REQUESTS = orig_limit
+
+    def test_upload_magic_validation_blocks_disguised_executables_and_xxe(self):
+        # Disguised PE executable uploaded as .mp4
+        exe_resp = client.post(
+            "/convert",
+            files={"file": ("payload.mp4", io.BytesIO(b"MZ\x90\x00" + b"\x00" * 40), "video/mp4")},
+            data={"target_format": "webm"},
+        )
+        assert exe_resp.status_code == 415
+
+        # Disguised ELF uploaded as .wav
+        elf_resp = client.post(
+            "/convert",
+            files={"file": ("payload.wav", io.BytesIO(b"\x7fELF" + b"\x00" * 40), "audio/wav")},
+            data={"target_format": "mp3"},
+        )
+        assert elf_resp.status_code == 415
+
+        # Spoofed PDF header
+        pdf_resp = client.post(
+            "/convert",
+            files={"file": ("fake.pdf", io.BytesIO(b"NOT A PDF DOCUMENT"), "application/pdf")},
+            data={"target_format": "txt"},
+        )
+        assert pdf_resp.status_code == 415
+
+        # Spoofed PNG header
+        png_resp = client.post(
+            "/convert",
+            files={"file": ("fake.png", io.BytesIO(b"not a real png"), "image/png")},
+            data={"target_format": "jpg"},
+        )
+        assert png_resp.status_code == 415
+
+        # SVG XXE payload
+        xxe_svg = b'<?xml version="1.0"?><!DOCTYPE svg [<!ENTITY xxe SYSTEM "file:///etc/passwd">]><svg>&xxe;</svg>'
+        svg_resp = client.post(
+            "/convert",
+            files={"file": ("evil.svg", io.BytesIO(xxe_svg), "image/svg+xml")},
+            data={"target_format": "png"},
+        )
+        assert svg_resp.status_code == 415
+
+    def test_oversized_video_resolution_rejected(self):
+        resp = client.post(
+            "/convert",
+            files={"file": ("clip.mp4", io.BytesIO(b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 30), "video/mp4")},
+            data={"target_format": "webm", "resolution": "99999x99999"},
+        )
+        assert resp.status_code == 422
+
+    def test_cleanup_files_refuses_paths_outside_allowed_roots_and_root_itself(self, tmp_path):
+        from app.core.config import get_settings
+        from app.utils.file_utils import cleanup_files
+
+        outside_file = tmp_path / "sensitive.txt"
+        outside_file.write_text("keep me", encoding="utf-8")
+        settings = get_settings()
+
+        cleanup_files(outside_file, settings.UPLOAD_DIR, settings.OUTPUT_DIR)
+
+        assert outside_file.exists()
+        assert settings.UPLOAD_DIR.exists()
+        assert settings.OUTPUT_DIR.exists()
+
+    @pytest.mark.asyncio
+    async def test_cli_failure_error_does_not_leak_stderr(self):
+        import sys
+        from app.core.exceptions import ConversionError
+        from app.utils.dependencies import run_cli_command
+
+        with pytest.raises(ConversionError) as exc_info:
+            await run_cli_command(
+                [sys.executable, "-c", "import sys; sys.stderr.write('/secret/internal/path'); sys.exit(2)"],
+                "DummyTool",
+            )
+        assert "/secret/internal/path" not in exc_info.value.detail
+
+    def test_ffmpeg_commands_include_nostdin_and_protocol_whitelist(self):
+        seen_cmds = []
+
+        async def fake_run(cmd, tool_name):
+            seen_cmds.append(cmd)
+            Path(cmd[-1]).write_bytes(b"out")
+            return b""
+
+        with (
+            patch("app.services.audio_service.get_ffmpeg_path", return_value="ffmpeg"),
+            patch("app.services.audio_service.run_cli_command", side_effect=fake_run),
+            patch("app.services.video_service.get_ffmpeg_path", return_value="ffmpeg"),
+            patch("app.services.video_service.run_cli_command", side_effect=fake_run),
+        ):
+            r1 = client.post(
+                "/convert",
+                files={"file": ("sound.wav", io.BytesIO(b"RIFF" + b"\x00" * 40), "audio/wav")},
+                data={"target_format": "mp3"},
+            )
+            r2 = client.post(
+                "/convert",
+                files={"file": ("clip.mp4", io.BytesIO(b"fake_mp4"), "video/mp4")},
+                data={"target_format": "webm"},
+            )
+            assert r1.status_code == 200
+            assert r2.status_code == 200
+            for cmd in seen_cmds:
+                assert "-nostdin" in cmd
+                idx = cmd.index("-protocol_whitelist")
+                assert cmd[idx + 1] == "file,pipe"
+
+
+# ── API Contracts & Boundary Validation ───────────────────────────
+class TestApiContracts:
+    def test_validation_error_uses_unified_error_contract(self):
+        missing_file = client.post("/convert", data={"target_format": "png"})
+        assert missing_file.status_code == 422
+        body = missing_file.json()
+        assert isinstance(body["detail"], str)
+        assert body["error_code"] == "ValidationError"
+        assert body["request_id"]
+        assert isinstance(body["errors"], list) and len(body["errors"]) >= 1
+        assert {"field", "message"} <= body["errors"][0].keys()
+
+        bad_quality = client.post(
+            "/convert",
+            files={"file": ("test.png", io.BytesIO(b"\x89PNG\r\n\x1a\n" + b"\x00" * 30), "image/png")},
+            data={"target_format": "jpg", "quality": "250"},
+        )
+        assert bad_quality.status_code == 422
+        q_body = bad_quality.json()
+        assert isinstance(q_body["detail"], str)
+        assert q_body["error_code"] == "ValidationError"
+        assert any("quality" in err["field"] for err in q_body["errors"])
+
+    def test_http_404_uses_unified_error_contract(self):
+        resp = client.get("/api/nonexistent-endpoint")
+        assert resp.status_code == 404
+        body = resp.json()
+        assert isinstance(body["detail"], str)
+        assert body["error_code"] == "HTTP404"
+        assert body["request_id"]
+
+    def test_boundary_option_validation_fails_before_service_dispatch(self):
+        with patch("app.api.routes.convert_audio") as mock_audio, patch("app.api.routes.convert_video") as mock_video:
+            bad_sr = client.post(
+                "/convert",
+                files={"file": ("sound.wav", io.BytesIO(b"RIFF" + b"\x00" * 40), "audio/wav")},
+                data={"target_format": "mp3", "sample_rate": "999"},
+            )
+            assert bad_sr.status_code == 422
+            assert bad_sr.json()["error_code"] == "InvalidTargetFormatError"
+
+            bad_fps = client.post(
+                "/convert",
+                files={"file": ("clip.mp4", io.BytesIO(b"fake_mp4"), "video/mp4")},
+                data={"target_format": "webm", "fps": "999"},
+            )
+            assert bad_fps.status_code == 422
+            assert bad_fps.json()["error_code"] == "InvalidTargetFormatError"
+
+            mock_audio.assert_not_called()
+            mock_video.assert_not_called()
+
+    def test_health_exposes_additive_service_limits(self):
+        resp = client.get("/health")
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["status"] == "ok"
+        assert "limits" in body
+        assert body["limits"]["max_file_size_mb"] > 0
+        assert body["limits"]["rate_limit_requests"] > 0
+        assert body["limits"]["rate_limit_window_seconds"] > 0
+        assert body["limits"]["max_concurrent_jobs"] > 0

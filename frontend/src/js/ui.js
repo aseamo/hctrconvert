@@ -5,12 +5,11 @@
 import { EXTENSION_GROUPS, FORMATS, getTargetCompatibility } from './config.js';
 import { state } from './state.js';
 
-export function escHtml(str) {
-  return String(str)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
+function createIcon(classes) {
+  const icon = document.createElement('i');
+  icon.className = classes;
+  icon.setAttribute('aria-hidden', 'true');
+  return icon;
 }
 
 export function formatBytes(bytes) {
@@ -32,23 +31,29 @@ export function renderWorkspaceBadge(tab) {
   const badge = document.getElementById('activeCategoryBadge');
   const cfg = FORMATS[tab];
   if (!badge || !cfg) return;
-  badge.innerHTML = `<i class="${cfg.icon}" aria-hidden="true"></i> ${cfg.label}`;
+  badge.replaceChildren(createIcon(cfg.icon), document.createTextNode(` ${cfg.label}`));
 }
 
 export function renderFileList({ onRemoveFile, onClearAll }) {
   const list = document.getElementById('fileList');
-  list.innerHTML = '';
+  list.replaceChildren();
 
   if (!state.files.length) return;
 
   if (state.files.length > 1) {
     const header = document.createElement('div');
     header.className = 'file-list-header';
-    header.innerHTML = `
-      <span>${state.files.length} files queued</span>
-      <button type="button" class="clear-all-btn"><i class="fa-solid fa-trash-can"></i> Clear all</button>
-    `;
-    header.querySelector('.clear-all-btn').addEventListener('click', onClearAll);
+
+    const countSpan = document.createElement('span');
+    countSpan.textContent = `${state.files.length} files queued`;
+
+    const clearBtn = document.createElement('button');
+    clearBtn.type = 'button';
+    clearBtn.className = 'clear-all-btn';
+    clearBtn.append(createIcon('fa-solid fa-trash-can'), document.createTextNode(' Clear all'));
+    clearBtn.addEventListener('click', onClearAll);
+
+    header.append(countSpan, clearBtn);
     list.appendChild(header);
   }
 
@@ -56,24 +61,41 @@ export function renderFileList({ onRemoveFile, onClearAll }) {
     const info = getFileTypeInfo(file.name);
     const item = document.createElement('div');
     item.className = 'file-item';
-    item.innerHTML = `
-      <div class="file-icon ${info.cls}"><i class="${info.icon}"></i></div>
-      <div class="file-info">
-        <div class="file-name" title="${escHtml(file.name)}">${escHtml(file.name)}</div>
-        <div class="file-size">${formatBytes(file.size)}</div>
-      </div>
-      <button type="button" class="file-remove" title="Remove file" aria-label="Remove ${escHtml(file.name)}">
-        <i class="fa-solid fa-xmark"></i>
-      </button>
-    `;
-    item.querySelector('.file-remove').addEventListener('click', () => onRemoveFile(i));
+
+    const iconBox = document.createElement('div');
+    iconBox.className = `file-icon ${info.cls}`;
+    iconBox.appendChild(createIcon(info.icon));
+
+    const fileInfo = document.createElement('div');
+    fileInfo.className = 'file-info';
+
+    const nameEl = document.createElement('div');
+    nameEl.className = 'file-name';
+    nameEl.title = file.name;
+    nameEl.textContent = file.name;
+
+    const sizeEl = document.createElement('div');
+    sizeEl.className = 'file-size';
+    sizeEl.textContent = formatBytes(file.size);
+
+    fileInfo.append(nameEl, sizeEl);
+
+    const removeBtn = document.createElement('button');
+    removeBtn.type = 'button';
+    removeBtn.className = 'file-remove';
+    removeBtn.title = 'Remove file';
+    removeBtn.setAttribute('aria-label', `Remove ${file.name}`);
+    removeBtn.appendChild(createIcon('fa-solid fa-xmark'));
+    removeBtn.addEventListener('click', () => onRemoveFile(i));
+
+    item.append(iconBox, fileInfo, removeBtn);
     list.appendChild(item);
   });
 }
 
 export function renderFormatGrid(onSelectFormat) {
   const grid = document.getElementById('formatGrid');
-  grid.innerHTML = '';
+  grid.replaceChildren();
   const tab = FORMATS[state.activeTab];
 
   // Clear selectedFormat if it became incompatible with newly added files
@@ -103,7 +125,7 @@ export function renderFormatGrid(onSelectFormat) {
 
 export function renderOptionsPanel() {
   const panel = document.getElementById('optionsPanel');
-  panel.innerHTML = '';
+  panel.replaceChildren();
   state.options = {};
 
   const tab = FORMATS[state.activeTab];
@@ -177,28 +199,47 @@ export function showToast(message, type = 'info') {
 
 export function hideProgress() {
   document.getElementById('progressArea').style.display = 'none';
-  document.getElementById('progressFiles').innerHTML = '';
+  document.getElementById('progressFiles').replaceChildren();
 }
 
 export function renderProgressList(files) {
   document.getElementById('progressArea').style.display = 'block';
   const progressFiles = document.getElementById('progressFiles');
-  progressFiles.innerHTML = '';
+  progressFiles.replaceChildren();
 
   files.forEach((file, i) => {
     const item = document.createElement('div');
     item.className = 'progress-item';
     item.id = `prog_${i}`;
-    item.innerHTML = `
-      <div class="progress-header">
-        <span class="progress-name">${escHtml(file.name)}</span>
-        <span class="progress-status converting" id="status_${i}">Uploading…</span>
-      </div>
-      <div class="progress-bar-wrap">
-        <div class="progress-bar-fill" id="bar_${i}" style="width:0%"></div>
-      </div>
-      <div class="progress-actions" id="actions_${i}"></div>
-    `;
+
+    const header = document.createElement('div');
+    header.className = 'progress-header';
+
+    const nameEl = document.createElement('span');
+    nameEl.className = 'progress-name';
+    nameEl.textContent = file.name;
+
+    const statusEl = document.createElement('span');
+    statusEl.className = 'progress-status converting';
+    statusEl.id = `status_${i}`;
+    statusEl.textContent = 'Uploading…';
+
+    header.append(nameEl, statusEl);
+
+    const barWrap = document.createElement('div');
+    barWrap.className = 'progress-bar-wrap';
+
+    const barFill = document.createElement('div');
+    barFill.className = 'progress-bar-fill';
+    barFill.id = `bar_${i}`;
+    barFill.style.width = '0%';
+    barWrap.appendChild(barFill);
+
+    const actionsEl = document.createElement('div');
+    actionsEl.className = 'progress-actions';
+    actionsEl.id = `actions_${i}`;
+
+    item.append(header, barWrap, actionsEl);
     progressFiles.appendChild(item);
   });
 }
@@ -220,11 +261,12 @@ export function markProgressDone(index, url, outName) {
     statusEl.className = 'progress-status done';
   }
   if (actionsEl) {
-    actionsEl.innerHTML = `
-      <a class="btn-download" href="${url}" download="${escHtml(outName)}">
-        <i class="fa-solid fa-download"></i> Download ${escHtml(outName)}
-      </a>
-    `;
+    const link = document.createElement('a');
+    link.className = 'btn-download';
+    link.href = url;
+    link.setAttribute('download', outName);
+    link.append(createIcon('fa-solid fa-download'), document.createTextNode(` Download ${outName}`));
+    actionsEl.replaceChildren(link);
   }
 }
 
@@ -241,6 +283,9 @@ export function markProgressError(index, message) {
     statusEl.className = 'progress-status error';
   }
   if (actionsEl) {
-    actionsEl.innerHTML = `<span class="progress-error-msg"><i class="fa-solid fa-circle-exclamation"></i> ${escHtml(message)}</span>`;
+    const msg = document.createElement('span');
+    msg.className = 'progress-error-msg';
+    msg.append(createIcon('fa-solid fa-circle-exclamation'), document.createTextNode(` ${message}`));
+    actionsEl.replaceChildren(msg);
   }
 }

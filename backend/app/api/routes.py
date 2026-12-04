@@ -16,6 +16,7 @@ from typing import Optional
 
 from fastapi import APIRouter, File, Form, UploadFile
 from fastapi.responses import FileResponse
+from pydantic import ValidationError
 from starlette.background import BackgroundTask
 
 from app.core.config import get_settings
@@ -27,8 +28,12 @@ from app.core.exceptions import (
     InvalidTargetFormatError,
 )
 from app.models.schemas import (
+    ConvertOptions,
+    ErrorResponse,
     FileCategory,
+    FormatCapability,
     HealthResponse,
+    ServiceLimits,
     SUPPORTED_FORMATS,
     INPUT_EXTENSIONS,
     detect_category,
@@ -42,6 +47,7 @@ from app.utils.file_utils import (
     sanitize_filename,
     get_input_path,
     get_output_path,
+    validate_file_signature,
     cleanup_files,
 )
 from app.utils.dependencies import (
@@ -55,7 +61,6 @@ logger = get_logger(__name__)
 router = APIRouter()
 
 UPLOAD_CHUNK_SIZE = 1024 * 1024  # 1 MB
-ALLOWED_PAGE_SIZES = {"A4", "A3", "Letter", "Legal"}
 
 # Extra MIME types not always registered on minimal OS installations
 EXTRA_MIME_TYPES = {
@@ -97,7 +102,7 @@ def _guess_media_type(filename: str, target_fmt: str) -> str:
 # ── Health Check ──────────────────────────────────────────────────
 @router.get("/health", response_model=HealthResponse)
 async def health():
-    """Health check endpoint reporting app status and engine readiness."""
+    """Health check endpoint reporting app status, engine readiness, and service limits."""
     settings = get_settings()
     return HealthResponse(
         status="ok",
@@ -107,11 +112,17 @@ async def health():
             "libreoffice": check_libreoffice(),
             "builtin_documents": check_builtin_documents(),
         },
+        limits=ServiceLimits(
+            max_file_size_mb=settings.MAX_FILE_SIZE_MB,
+            rate_limit_requests=settings.RATE_LIMIT_REQUESTS,
+            rate_limit_window_seconds=settings.RATE_LIMIT_WINDOW_SECONDS,
+            max_concurrent_jobs=settings.MAX_CONCURRENT_JOBS,
+        ),
     )
 
 
 # ── Supported Formats ────────────────────────────────────────────
-@router.get("/formats")
+@router.get("/formats", response_model=dict[str, list[str]])
 async def list_formats():
     """Return all supported output formats per category in UI order."""
     return {
@@ -120,20 +131,30 @@ async def list_formats():
     }
 
 
-@router.get("/formats/matrix")
+@router.get("/formats/matrix", response_model=dict[str, FormatCapability])
 async def format_matrix():
     """Return full input and output format capabilities per category."""
     return {
-        cat.value: {
-            "inputs": sorted(ext.lstrip(".") for ext in INPUT_EXTENSIONS[cat]),
-            "outputs": sorted(SUPPORTED_FORMATS[cat]),
-        }
+        cat.value: FormatCapability(
+            inputs=sorted(ext.lstrip(".") for ext in INPUT_EXTENSIONS[cat]),
+            outputs=sorted(SUPPORTED_FORMATS[cat]),
+        )
         for cat in FileCategory
     }
 
 
 # ── Main Convert Endpoint ────────────────────────────────────────
-@router.post("/convert")
+@router.post(
+    "/convert",
+    responses={
+        413: {"model": ErrorResponse, "description": "Uploaded file exceeds size limit"},
+        415: {"model": ErrorResponse, "description": "Unsupported or invalid file signature"},
+        422: {"model": ErrorResponse, "description": "Invalid conversion parameters or target format"},
+        429: {"model": ErrorResponse, "description": "Rate limit exceeded"},
+        500: {"model": ErrorResponse, "description": "Conversion or internal server error"},
+        501: {"model": ErrorResponse, "description": "Required external converter dependency missing"},
+    },
+)
 async def convert(
     file: UploadFile = File(...),
     target_format: str = Form(...),
@@ -154,17 +175,33 @@ async def convert(
 ):
     """
     Upload a file and convert it to the target format.
-    Streams upload chunks to disk, bounds concurrency, and deletes temp files after response.
+    Validates options at the boundary before streaming upload bytes, bounds
+    concurrency, and deletes temporary files after response delivery.
     """
     settings = get_settings()
-    job_id = generate_job_id()
 
-    # ── 1. Validate input file & options ──────────────────────
+    # ── 1. Validate request contract at the boundary ──────────
     if not file.filename:
         raise UnsupportedFormatError("No filename provided.")
 
-    if page_size not in ALLOWED_PAGE_SIZES:
-        raise InvalidTargetFormatError(f"Invalid page size: {page_size}")
+    try:
+        opts = ConvertOptions(
+            quality=quality,
+            width=width,
+            height=height,
+            bitrate=bitrate,
+            sample_rate=sample_rate,
+            resolution=resolution,
+            fps=fps,
+            crf=crf,
+            page_size=page_size,
+        )
+    except ValidationError as exc:
+        first = exc.errors()[0]
+        msg = str(first.get("msg", "Invalid conversion options.")).removeprefix("Value error, ")
+        raise InvalidTargetFormatError(msg)
+
+    job_id = generate_job_id()
 
     safe_name = sanitize_filename(file.filename)
     ext = Path(safe_name).suffix.lower()
@@ -212,6 +249,8 @@ async def convert(
         if total_bytes == 0:
             raise UnsupportedFormatError("Uploaded file is empty.")
 
+        validate_file_signature(input_path, ext)
+
         logger.info(
             f"Job {job_id}: {safe_name} ({total_bytes} bytes) → {target_fmt}"
         )
@@ -221,22 +260,22 @@ async def convert(
             if detected == FileCategory.DOCUMENT:
                 output_path = await convert_document(
                     input_path, output_path, target_fmt,
-                    job_id=job_id, page_size=page_size,
+                    job_id=job_id, page_size=opts.page_size,
                 )
             elif detected == FileCategory.IMAGE:
                 await convert_image(
                     input_path, output_path, target_fmt,
-                    quality=quality, width=width, height=height,
+                    quality=opts.quality, width=opts.width, height=opts.height,
                 )
             elif detected == FileCategory.AUDIO:
                 await convert_audio(
                     input_path, output_path, target_fmt,
-                    bitrate=bitrate, sample_rate=sample_rate,
+                    bitrate=opts.bitrate, sample_rate=opts.sample_rate,
                 )
             elif detected == FileCategory.VIDEO:
                 await convert_video(
                     input_path, output_path, target_fmt,
-                    resolution=resolution, fps=fps, crf=crf,
+                    resolution=opts.resolution, fps=opts.fps, crf=opts.crf,
                 )
 
         if not output_path.exists():

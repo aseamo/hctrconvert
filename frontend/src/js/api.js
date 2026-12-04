@@ -4,12 +4,56 @@
 
 import { API_BASE } from './config.js';
 
+function parseApiError(text, status) {
+  let detail = `HTTP ${status}`;
+  try {
+    const parsed = JSON.parse(text);
+    if (typeof parsed?.detail === 'string' && parsed.detail) {
+      detail = parsed.detail;
+    } else if (Array.isArray(parsed?.errors) && parsed.errors.length > 0) {
+      detail = parsed.errors
+        .map((e) => (e?.field ? `${e.field}: ${e.message}` : e?.message))
+        .filter(Boolean)
+        .join('; ') || detail;
+    } else if (Array.isArray(parsed?.detail) && parsed.detail.length > 0) {
+      detail = parsed.detail.map((e) => e?.msg || String(e)).join('; ') || detail;
+    }
+  } catch {
+    // Keep HTTP status fallback
+  }
+  return detail;
+}
+
 export async function fetchHealth() {
   const resp = await fetch(`${API_BASE}/health`);
   if (!resp.ok) {
     throw new Error(`Health check failed (HTTP ${resp.status})`);
   }
-  return resp.json();
+  const data = await resp.json();
+  if (!data || typeof data !== 'object' || typeof data.status !== 'string') {
+    throw new Error('Invalid health payload received from backend');
+  }
+  const deps = data.dependencies && typeof data.dependencies === 'object' ? data.dependencies : {};
+  return {
+    ...data,
+    dependencies: {
+      ffmpeg: Boolean(deps.ffmpeg),
+      libreoffice: Boolean(deps.libreoffice),
+      builtin_documents: Boolean(deps.builtin_documents),
+    },
+  };
+}
+
+export async function fetchFormatMatrix() {
+  const resp = await fetch(`${API_BASE}/formats/matrix`);
+  if (!resp.ok) {
+    throw new Error(`Format matrix request failed (HTTP ${resp.status})`);
+  }
+  const matrix = await resp.json();
+  if (!matrix || typeof matrix !== 'object') {
+    throw new Error('Invalid format matrix payload received from backend');
+  }
+  return matrix;
 }
 
 /**
@@ -53,22 +97,15 @@ export function convertFileWithProgress({ file, targetFormat, category, options,
       if (xhr.status >= 200 && xhr.status < 300) {
         const disposition = xhr.getResponseHeader('Content-Disposition') || '';
         const match = disposition.match(/filename="?([^"]+)"?/);
-        const outName = match ? match[1] : `converted.${targetFormat}`;
+        const rawName = match ? match[1] : `converted.${targetFormat}`;
+        const outName = rawName.replace(/[\x00-\x1f/\\]/g, '_').replace(/^\.+/, '') || `converted.${targetFormat}`;
         report(100, 'Done ✓');
         resolve({ blob: xhr.response, outName });
         return;
       }
 
-      // Parse JSON error response from Blob
-      let detail = `HTTP ${xhr.status}`;
-      try {
-        const text = await xhr.response.text();
-        const parsed = JSON.parse(text);
-        if (parsed?.detail) detail = parsed.detail;
-      } catch {
-        // Keep HTTP status fallback
-      }
-      reject(new Error(detail));
+      const text = await xhr.response.text().catch(() => '');
+      reject(new Error(parseApiError(text, xhr.status)));
     });
 
     xhr.addEventListener('error', () => {

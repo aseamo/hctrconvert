@@ -3,18 +3,37 @@ HctrConvert — Low-Level Document Rendering Toolkit
 ──────────────────────────────────────────────────
 Encapsulates layout-preserving PDF, Pandoc, PyMuPDF Story, and styled
 spreadsheet HTML table helpers used by `document_service.py`.
-
-SOFTWARE ENGINEERING PRINCIPLE: "Single Responsibility"
-- Keeps low-level library adapters (`pdf2docx`, `pypandoc`, `pymupdf.Story`,
-  `openpyxl` table HTML) separate from high-level conversion routing.
 """
 from __future__ import annotations
 
 import gc
 import html
+import re
 from pathlib import Path
 
-from app.core.exceptions import DependencyMissingError
+from app.core.exceptions import ConversionError, DependencyMissingError
+
+MAX_PDF_PAGES = 200
+
+_SCRIPT_TAG_RE = re.compile(r"<\s*(script|iframe|object|embed|applet)\b[^>]*>.*?<\s*/\s*\1\s*>", re.IGNORECASE | re.DOTALL)
+_VOID_UNSAFE_TAG_RE = re.compile(r"<\s*(script|iframe|object|embed|applet|meta|base|link)\b[^>]*>", re.IGNORECASE)
+_EVENT_ATTR_RE = re.compile(r"""\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)""", re.IGNORECASE)
+_EXTERNAL_URI_ATTR_RE = re.compile(
+    r"""(\b(?:src|href|data|poster|action)\s*=\s*)(?:"(?:https?|ftp|file|javascript|vbscript):[^"]*"|'(?:https?|ftp|file|javascript|vbscript):[^']*')""",
+    re.IGNORECASE,
+)
+
+
+def sanitize_html_for_pdf(html_content: str) -> str:
+    """
+    Strip active content, event handlers, and external/local resource references
+    from untrusted HTML before passing it to PyMuPDF Story rendering.
+    """
+    cleaned = _SCRIPT_TAG_RE.sub("", html_content)
+    cleaned = _VOID_UNSAFE_TAG_RE.sub("", cleaned)
+    cleaned = _EVENT_ATTR_RE.sub("", cleaned)
+    cleaned = _EXTERNAL_URI_ATTR_RE.sub(r'\1""', cleaned)
+    return cleaned
 
 
 def pdf_to_docx(src: Path, dst: Path) -> None:
@@ -34,7 +53,7 @@ def pdf_to_docx(src: Path, dst: Path) -> None:
 
 
 def pandoc_convert(src: Path, dst: Path, fmt: str) -> None:
-    """Convert rich documents via Pandoc preserving styles, links, tables, and media."""
+    """Convert rich documents via sandboxed Pandoc (network & external resource fetches disabled)."""
     try:
         import pypandoc
     except ImportError:
@@ -53,11 +72,9 @@ def pandoc_convert(src: Path, dst: Path, fmt: str) -> None:
     in_fmt = in_fmt_map.get(src_ext)
     out_fmt = "plain" if fmt == "txt" else fmt
 
-    extra_args: list[str] = []
-    if fmt == "html":
-        extra_args += ["--standalone", "--embed-resources"]
-    elif fmt in ("rtf", "docx", "odt"):
-        extra_args += ["--standalone"]
+    extra_args: list[str] = ["--sandbox"]
+    if fmt in ("html", "rtf", "docx", "odt"):
+        extra_args.append("--standalone")
 
     pypandoc.convert_file(
         str(src),
@@ -69,7 +86,7 @@ def pandoc_convert(src: Path, dst: Path, fmt: str) -> None:
 
 
 def html_to_pdf(html_content: str, dst: Path, page_size: str) -> None:
-    """Render styled HTML/CSS to a multi-page PDF using PyMuPDF Story."""
+    """Render sanitized HTML/CSS to a bounded multi-page PDF using PyMuPDF Story."""
     import pymupdf
 
     size_map = {
@@ -82,11 +99,18 @@ def html_to_pdf(html_content: str, dst: Path, page_size: str) -> None:
     mediabox = pymupdf.paper_rect(paper)
     where = mediabox + (36, 36, -36, -36)
 
-    story = pymupdf.Story(html=html_content)
+    safe_html = sanitize_html_for_pdf(html_content)
+    story = pymupdf.Story(html=safe_html)
     writer = pymupdf.DocumentWriter(str(dst))
     try:
         more = True
+        page_count = 0
         while more:
+            page_count += 1
+            if page_count > MAX_PDF_PAGES:
+                raise ConversionError(
+                    f"Document exceeds maximum page limit ({MAX_PDF_PAGES} pages)."
+                )
             dev = writer.begin_page(mediabox)
             more, _ = story.place(where)
             story.draw(dev, None)

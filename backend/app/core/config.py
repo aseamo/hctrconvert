@@ -29,7 +29,16 @@ class Settings(BaseSettings):
     # ── Server ────────────────────────────────────────────────────
     HOST: str = "0.0.0.0"
     PORT: int = 8001
-    CORS_ORIGINS: list[str] = ["*"]  # Restrict in production!
+    CORS_ORIGINS: list[str] = [
+        "http://localhost:8001",
+        "http://127.0.0.1:8001",
+        "http://localhost:3000",
+        "http://localhost:5173",
+        "http://localhost:5500",
+    ]
+    RATE_LIMIT_REQUESTS: int = 30
+    RATE_LIMIT_WINDOW_SECONDS: int = 60
+    TRUST_PROXY_HEADERS: bool = False
 
     # ── File handling & concurrency ───────────────────────────────
     MAX_FILE_SIZE_MB: int = 500

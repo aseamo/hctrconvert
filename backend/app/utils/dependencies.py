@@ -88,9 +88,8 @@ def find_libreoffice() -> str:
     if settings.LIBREOFFICE_PATH:
         if Path(settings.LIBREOFFICE_PATH).exists():
             return settings.LIBREOFFICE_PATH
-        raise DependencyMissingError(
-            f"Configured LibreOffice path not found: {settings.LIBREOFFICE_PATH}"
-        )
+        logger.error(f"Configured LibreOffice path not found: {settings.LIBREOFFICE_PATH}")
+        raise DependencyMissingError("Configured LibreOffice executable was not found.")
 
     # Search PATH
     for name in ("soffice", "libreoffice"):
@@ -146,6 +145,8 @@ async def run_cli_command(
     if proc.returncode != 0:
         error_msg = stderr.decode(errors="replace").strip()[-500:]
         logger.error(f"{tool_name} failed (exit {proc.returncode}): {error_msg}")
-        raise ConversionError(f"{tool_name} error: {error_msg}")
+        raise ConversionError(
+            f"{tool_name} failed to convert the file. Please verify the file is valid and try again."
+        )
 
     return stdout

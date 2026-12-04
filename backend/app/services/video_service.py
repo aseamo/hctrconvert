@@ -40,6 +40,9 @@ QV_THEORA_FORMATS = {"ogv"}
 # GIF needs a special filter chain for high-quality palette generation
 GIF_FILTER = "split[s0][s1];[s0]palettegen[p];[s1][p]paletteuse"
 RESOLUTION_RE = re.compile(r"^\d{2,5}x\d{2,5}$")
+MAX_VIDEO_WIDTH = 7680
+MAX_VIDEO_HEIGHT = 4320
+MIN_VIDEO_DIM = 16
 
 
 async def convert_video(
@@ -64,14 +67,26 @@ async def convert_video(
     Returns:
         Path to the converted file
     """
-    if resolution != "original" and not RESOLUTION_RE.match(resolution):
-        raise InvalidTargetFormatError(f"Invalid video resolution: {resolution}")
+    if resolution != "original":
+        if not RESOLUTION_RE.match(resolution):
+            raise InvalidTargetFormatError(f"Invalid video resolution: {resolution}")
+        w_val, h_val = (int(v) for v in resolution.split("x"))
+        if not (MIN_VIDEO_DIM <= w_val <= MAX_VIDEO_WIDTH and MIN_VIDEO_DIM <= h_val <= MAX_VIDEO_HEIGHT):
+            raise InvalidTargetFormatError(
+                f"Video resolution out of bounds (max {MAX_VIDEO_WIDTH}x{MAX_VIDEO_HEIGHT}): {resolution}"
+            )
     if fps != "original" and (not fps.isdigit() or not (1 <= int(fps) <= 240)):
         raise InvalidTargetFormatError(f"Invalid video frame rate: {fps}")
 
     ffmpeg = get_ffmpeg_path()
     clamped_crf = max(0, min(51, crf))
-    cmd = [ffmpeg, "-y", "-i", str(src), "-map_metadata", "0"]
+    cmd = [
+        ffmpeg, "-y",
+        "-nostdin",
+        "-protocol_whitelist", "file,pipe",
+        "-i", str(src),
+        "-map_metadata", "0",
+    ]
 
     if target_format == "gif":
         gif_filters = []
